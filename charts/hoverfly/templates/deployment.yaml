@@ -1,5 +1,4 @@
 {{- include "hoverfly.validateValues" . }}
-{{- $rwo := and .Values.persistence.enabled (not (has "ReadWriteMany" .Values.persistence.accessModes)) -}}
 {{- $sidecar := and .Values.persistence.enabled .Values.snapshot.enabled -}}
 {{- $tmp := or (.Values.securityContext).readOnlyRootFilesystem (and $sidecar (.Values.snapshot.securityContext).readOnlyRootFilesystem) -}}
 {{- /* An empty `volumeMounts:` / `volumes:` key is legal but noisy, and it is reachable
@@ -19,8 +18,8 @@ metadata:
 spec:
   replicas: {{ .Values.replicaCount }}
   revisionHistoryLimit: {{ .Values.revisionHistoryLimit }}
-  {{- if $rwo }}
-  # A ReadWriteOnce volume cannot be attached by an old and a new Pod at once.
+  {{- if .Values.persistence.enabled }}
+  # Even on RWX the new Pod must import the old Pod's final snapshot.
   strategy:
     type: Recreate
   {{- else }}

@@ -1,4 +1,4 @@
-# -- Number of Hoverfly replicas.
+# -- Number of Hoverfly replicas. With persistence enabled, use 0 or 1 even on RWX.
 # Note that simulations live in each Pod's memory: with more than one replica the
 # instances diverge unless every simulation is supplied through `simulations`.
 replicaCount: 1
@@ -148,8 +148,8 @@ persistence:
   retain: false
 
 snapshot:
-  # -- Run a sidecar that periodically dumps the simulation to the volume, so an
-  # OOMKill (where preStop never runs) loses at most one interval of traffic.
+  # -- Run a sidecar that periodically dumps the simulation to the volume, so
+  # the last successful snapshot survives an OOMKill where preStop never runs.
   # Only takes effect together with `persistence.enabled`.
   enabled: false
   # -- Seconds between snapshots.
@@ -180,7 +180,7 @@ snapshot:
         - ALL
 
 service:
-  # -- Service type.
+  # -- Service type. NodePort and LoadBalancer publish both admin and proxy ports.
   type: ClusterIP
   # -- Service port exposing the admin API.
   adminPort: 8888
@@ -206,7 +206,7 @@ service:
   sessionAffinity: None
 
 ingress:
-  # -- Create an Ingress.
+  # -- Create an Ingress. The default paths include the admin API; auth is off by default.
   enabled: false
   # -- IngressClass name.
   className: ""
@@ -329,8 +329,8 @@ terminationGracePeriodSeconds: 30
 # -- Number of old ReplicaSets kept.
 revisionHistoryLimit: 10
 
-# -- Deployment update strategy. Forced to `Recreate` when persistence uses a
-# ReadWriteOnce volume, because two Pods cannot attach it at once.
+# -- Deployment update strategy. Persistence forces `Recreate` to avoid overlapping
+# snapshot writers during a rollout, even on ReadWriteMany volumes.
 updateStrategy:
   type: RollingUpdate
 

@@ -13,8 +13,6 @@ tests:
     set:
       persistence.enabled: true
     asserts:
-      # ReadWriteOnce cannot be attached by two Pods, so a rolling update would
-      # deadlock: the new Pod waits for a volume the old Pod still holds.
       - equal:
           path: spec.strategy.type
           value: Recreate
@@ -31,6 +29,9 @@ tests:
               claimName: rel-hoverfly-data
       - exists:
           path: spec.template.spec.containers[0].lifecycle.preStop
+      - matchRegex:
+          path: spec.template.spec.containers[0].lifecycle.preStop.exec.command[2]
+          pattern: 'preStop snapshot failed.*exit 1'
       - contains:
           path: spec.template.spec.containers[0].env
           content:
@@ -48,13 +49,35 @@ tests:
           path: spec.template.spec.containers[0].command[2]
           pattern: exec /bin/hoverfly "\$@"
 
-  - it: keeps a rolling update when the volume is ReadWriteMany
+  - it: avoids overlapping writers during a rollout even on ReadWriteMany
     templates:
       - templates/deployment.yaml
     set:
       persistence.enabled: true
       persistence.accessModes:
         - ReadWriteMany
+    asserts:
+      - equal:
+          path: spec.strategy.type
+          value: Recreate
+
+  - it: rejects two writers even on an existing ReadWriteMany claim
+    templates:
+      - templates/deployment.yaml
+    set:
+      persistence.enabled: true
+      persistence.existingClaim: shared
+      persistence.accessModes: [ReadWriteMany]
+      replicaCount: 2
+    asserts:
+      - failedTemplate:
+          errorPattern: only one snapshot writer
+
+  - it: keeps rolling updates for multiple replicas without persistence
+    templates:
+      - templates/deployment.yaml
+    set:
+      replicaCount: 2
     asserts:
       - equal:
           path: spec.strategy.type
