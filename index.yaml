@@ -4,6 +4,52 @@ entries:
   - annotations:
       artifacthub.io/category: integration-delivery
       artifacthub.io/changes: |
+        - kind: added
+          description: Optional ingress NetworkPolicy with separate sources for the admin and proxy ports
+      artifacthub.io/images: |
+        - name: hoverfly
+          image: docker.io/spectolabs/hoverfly:v1.12.18
+      artifacthub.io/license: MIT
+      artifacthub.io/links: |
+        - name: Chart source
+          url: https://github.com/afruktin/hoverfly-helm
+        - name: Hoverfly documentation
+          url: https://docs.hoverfly.io
+        - name: support
+          url: https://github.com/afruktin/hoverfly-helm/issues
+    apiVersion: v2
+    appVersion: v1.12.18
+    created: "2026-12-15T16:07:38.888935931Z"
+    description: Hoverfly API simulator, with optional persistence of simulations
+      across Pod restarts
+    digest: 25745615fba7e4a32e82317e352090071ba1ebabdd0251a4c53b7fb932ba7436
+    home: https://hoverfly.io
+    icon: https://raw.githubusercontent.com/SpectoLabs/hoverfly/master/docs/_static/logo-large.png
+    keywords:
+    - hoverfly
+    - api
+    - api-simulation
+    - service-virtualization
+    - mock
+    - stub
+    - testing
+    - proxy
+    kubeVersion: '>=1.23.0-0'
+    maintainers:
+    - email: 68115238+afruktin@users.noreply.github.com
+      name: Artyom Fruktin
+      url: https://github.com/afruktin
+    name: hoverfly
+    sources:
+    - https://github.com/afruktin/hoverfly-helm
+    - https://github.com/SpectoLabs/hoverfly
+    type: application
+    urls:
+    - https://github.com/afruktin/hoverfly-helm/releases/download/v0.3.1/hoverfly-0.3.1.tgz
+    version: 0.3.1
+  - annotations:
+      artifacthub.io/category: integration-delivery
+      artifacthub.io/changes: |
         - kind: changed
           description: Persistent deployments now use Recreate and allow at most one replica, including on ReadWriteMany volumes
         - kind: changed
@@ -227,4 +273,4 @@ entries:
     urls:
     - https://github.com/afruktin/hoverfly-helm/releases/download/v0.1.0/hoverfly-0.1.0.tgz
     version: 0.1.0
-generated: "2026-12-15T15:29:09.460728284Z"
+generated: "2026-12-15T16:07:38.888956939Z"
