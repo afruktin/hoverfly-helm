@@ -1,0 +1,146 @@
+suite: network policy
+release:
+  name: rel
+tests:
+  - it: emits nothing by default
+    templates: [templates/networkpolicy.yaml]
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: scopes admin to the test Pod and uses the Pod ports
+    templates: [templates/networkpolicy.yaml]
+    set:
+      networkPolicy.enabled: true
+      hoverfly.adminPort: 18888
+      hoverfly.proxyPort: 18500
+    asserts:
+      - equal:
+          path: spec.policyTypes
+          value: [Ingress]
+      - equal:
+          path: spec.podSelector.matchLabels
+          value:
+            app.kubernetes.io/name: hoverfly
+            app.kubernetes.io/instance: rel
+      - equal:
+          path: spec.ingress
+          value:
+            - ports: [{protocol: TCP, port: 18888}]
+              from:
+                - podSelector:
+                    matchLabels:
+                      hoverfly.io/test-for: rel
+            - ports: [{protocol: TCP, port: 18500}]
+      - notExists:
+          path: spec.egress
+
+  - it: keeps a combined peer intact and omits the empty proxy rule
+    templates: [templates/networkpolicy.yaml]
+    set:
+      networkPolicy.enabled: true
+      networkPolicy.admin.allowedFrom:
+        - namespaceSelector:
+            matchLabels: {team: qa}
+          podSelector:
+            matchLabels: {role: runner}
+      networkPolicy.proxy.allowedFrom: []
+    asserts:
+      - lengthEqual:
+          path: spec.ingress
+          count: 1
+      - equal:
+          path: spec.ingress[0].from[1]
+          value:
+            namespaceSelector:
+              matchLabels: {team: qa}
+            podSelector:
+              matchLabels: {role: runner}
+
+  - it: marks the Helm test only when the policy is enabled
+    templates: [templates/tests/test-connection.yaml]
+    set:
+      networkPolicy.enabled: true
+    asserts:
+      - equal:
+          path: metadata.labels["hoverfly.io/test-for"]
+          value: rel
+
+  - it: leaves the test Pod unchanged by default
+    templates: [templates/tests/test-connection.yaml]
+    asserts:
+      - notExists:
+          path: metadata.labels["hoverfly.io/test-for"]
+
+  - it: allows an explicit all-sources admin rule and filters proxy by CIDR
+    templates: [templates/networkpolicy.yaml]
+    set:
+      networkPolicy.enabled: true
+      networkPolicy.admin.allowedFrom: [{}]
+      networkPolicy.proxy.allowedFrom:
+        - ipBlock:
+            cidr: 192.0.2.0/24
+            except: [192.0.2.128/25]
+    asserts:
+      - equal:
+          path: spec.ingress
+          value:
+            - ports: [{protocol: TCP, port: 8888}]
+            - ports: [{protocol: TCP, port: 8500}]
+              from:
+                - ipBlock:
+                    cidr: 192.0.2.0/24
+                    except: [192.0.2.128/25]
+
+  - it: does not treat an empty podSelector as all sources
+    templates: [templates/networkpolicy.yaml]
+    set:
+      networkPolicy.enabled: true
+      networkPolicy.proxy.allowedFrom:
+        - podSelector: {}
+    asserts:
+      - equal:
+          path: spec.ingress[1].from
+          value:
+            - podSelector: {}
+
+  - it: rejects a misspelled selector instead of granting broader access
+    templates: [templates/networkpolicy.yaml]
+    set:
+      networkPolicy.enabled: true
+      networkPolicy.admin.allowedFrom:
+        - podSelector:
+            matchLabel: {role: runner}
+    asserts:
+      - failedTemplate:
+          errorPattern: matchLabel
+
+  - it: rejects an IP block combined with a selector
+    templates: [templates/networkpolicy.yaml]
+    set:
+      networkPolicy.enabled: true
+      networkPolicy.proxy.allowedFrom:
+        - ipBlock:
+            cidr: 192.0.2.0/24
+          podSelector: {}
+    asserts:
+      - failedTemplate:
+          errorPattern: allowedFrom
+
+  - it: rejects a proxy rule that would also allow admin traffic
+    templates: [templates/networkpolicy.yaml]
+    set:
+      networkPolicy.enabled: true
+      hoverfly.proxyPort: 8888
+    asserts:
+      - failedTemplate:
+          errorPattern: distinct
+
+  - it: rejects an unset proxy port instead of allowing all TCP ports
+    templates: [templates/networkpolicy.yaml]
+    set:
+      networkPolicy.enabled: true
+      hoverfly.proxyPort: null
+    asserts:
+      - failedTemplate:
+          errorPattern: hoverfly.proxyPort

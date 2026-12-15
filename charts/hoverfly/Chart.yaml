@@ -2,7 +2,7 @@ apiVersion: v2
 name: hoverfly
 description: Hoverfly API simulator, with optional persistence of simulations across Pod restarts
 type: application
-version: 0.3.0
+version: 0.3.1
 appVersion: "v1.12.18"
 kubeVersion: ">=1.23.0-0"
 home: https://hoverfly.io
@@ -37,16 +37,5 @@ annotations:
     - name: hoverfly
       image: docker.io/spectolabs/hoverfly:v1.12.18
   artifacthub.io/changes: |
-    - kind: changed
-      description: Persistent deployments now use Recreate and allow at most one replica, including on ReadWriteMany volumes
-    - kind: changed
-      description: Update Hoverfly from v1.12.16 to v1.12.18
-      links:
-        - name: Hoverfly v1.12.17 release notes
-          url: https://github.com/SpectoLabs/hoverfly/releases/tag/v1.12.17
-        - name: Hoverfly v1.12.18 release notes
-          url: https://github.com/SpectoLabs/hoverfly/releases/tag/v1.12.18
-    - kind: fixed
-      description: Report failed preStop exports instead of returning success
-    - kind: changed
-      description: Warn about exposed admin endpoints without authentication and tight shutdown timeouts in Helm notes
+    - kind: added
+      description: Optional ingress NetworkPolicy with separate sources for the admin and proxy ports

@@ -321,6 +321,38 @@ ingress:
         - {path: /,           pathType: Prefix, servicePortName: proxy}
 ```
 
+## Network policy
+
+The chart creates no NetworkPolicy by default. With `networkPolicy.enabled: true`, the
+proxy accepts all sources and the admin port accepts only Pods in the release namespace
+labelled `hoverfly.io/test-for: <release-name>` for `helm test`. The policy grants no
+access to other ports (including sidecars) and does not change egress.
+
+To also allow admin access from Pods labelled `role: runner` in the `qa` namespace:
+
+```yaml
+networkPolicy:
+  enabled: true
+  admin:
+    allowedFrom:
+      - namespaceSelector:
+          matchLabels:
+            kubernetes.io/metadata.name: qa
+        podSelector:
+          matchLabels:
+            role: runner
+```
+
+Both selectors in one entry must match. Separate entries are alternatives. You can
+also use an `ipBlock` with `cidr` and optional `except` in its own entry. An empty
+list (`[]`) grants no additional access; an empty entry (`{}`) allows **all** sources.
+If you use an Ingress, allow the controller Pods on the ports they need.
+
+Use a CNI that enforces [NetworkPolicy](https://kubernetes.io/docs/concepts/services-networking/network-policies/).
+Other policies can grant additional access. Keep admin authentication enabled:
+Pod labels can be copied, and the test exception covers the whole admin port, not
+just `/api/health`.
+
 ## Security context
 
 The upstream image ships no `USER` directive and runs as root. Because the Hoverfly binary is
@@ -347,6 +379,10 @@ Kubernetes version, or starts rejecting values that used to render.
 
 Hoverfly patch updates ship in chart patch releases; a Hoverfly release that changes behaviour
 waits for a chart minor release. Pin `image.tag` to stay on a specific Hoverfly version.
+
+### 0.3.0 → 0.3.1
+
+No action required. The new [network policy](#network-policy) is opt-in.
 
 ### 0.2.x → 0.3.0
 
@@ -451,6 +487,9 @@ with comments, in [values.yaml](values.yaml) and validated by `values.schema.jso
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
 | service.type | string | `"ClusterIP"` | Service type. |
+| networkPolicy.enabled | bool | `false` | Create an ingress-only NetworkPolicy for the Hoverfly Pod. |
+| networkPolicy.admin.allowedFrom | list | `[]` | Admin sources in addition to the Helm test Pod. |
+| networkPolicy.proxy.allowedFrom | list | `[{}]` | Proxy sources. Use `[]` to omit the proxy rule. |
 | ingress.enabled | bool | `false` | Create an Ingress. |
 | ingress.className | string | `""` | IngressClass name. |
 | ingress.hosts | list | `[{"host":"hoverfly.local","paths":[{"path":"/api/v2","pathType":"Prefix","servicePortName":"admin"},{"path":"/api/health","pathType":"Prefix","servicePortName":"admin"},{"path":"/dashboard","pathType":"Prefix","servicePortName":"admin"},{"path":"/","pathType":"Prefix","servicePortName":"proxy"}]}]` | Host rules. Each path may target a named Service port through `servicePortName`, which is how the admin API and the proxy get split across one hostname. |

@@ -4,6 +4,9 @@ metadata:
   name: {{ include "hoverfly.fullname" . }}-test-connection
   labels:
     {{- include "hoverfly.labels" . | nindent 4 }}
+    {{- if (.Values.networkPolicy).enabled }}
+    hoverfly.io/test-for: {{ .Release.Name | quote }}
+    {{- end }}
   annotations:
     helm.sh/hook: test
     helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
