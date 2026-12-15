@@ -205,6 +205,17 @@ service:
   # -- Session affinity.
   sessionAffinity: None
 
+networkPolicy:
+  # -- Restrict incoming traffic to the Pod. Requires a CNI that enforces NetworkPolicy.
+  enabled: false
+  admin:
+    # -- Additional sources for the admin port. The Helm test Pod is always allowed.
+    allowedFrom: []
+  proxy:
+    # -- Proxy sources. Use `[{}]` for all sources or `[]` for none.
+    allowedFrom:
+      - {}
+
 ingress:
   # -- Create an Ingress. The default paths include the admin API; auth is off by default.
   enabled: false

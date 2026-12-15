@@ -30,6 +30,57 @@
       }
     },
     "stringMap": { "type": "object", "additionalProperties": { "type": "string" } },
+    "labelSelector": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "matchLabels": { "$ref": "#/definitions/stringMap" },
+        "matchExpressions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["key", "operator"],
+            "properties": {
+              "key": { "type": "string", "minLength": 1 },
+              "operator": { "enum": ["In", "NotIn", "Exists", "DoesNotExist"] },
+              "values": { "type": "array", "items": { "type": "string" } }
+            }
+          }
+        }
+      }
+    },
+    "ingressSources": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["allowedFrom"],
+      "properties": {
+        "allowedFrom": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "podSelector": { "$ref": "#/definitions/labelSelector" },
+              "namespaceSelector": { "$ref": "#/definitions/labelSelector" },
+              "ipBlock": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["cidr"],
+                "properties": {
+                  "cidr": { "type": "string", "minLength": 1 },
+                  "except": { "type": "array", "items": { "type": "string" } }
+                }
+              }
+            },
+            "not": {
+              "required": ["ipBlock"],
+              "anyOf": [{ "required": ["podSelector"] }, { "required": ["namespaceSelector"] }]
+            }
+          }
+        }
+      }
+    },
     "probe": {
       "type": "object",
       "properties": { "enabled": { "type": "boolean" } },
@@ -188,6 +239,18 @@
         "loadBalancerSourceRanges": { "type": "array", "items": { "type": "string" } },
         "externalTrafficPolicy": { "type": "string", "enum": ["", "Cluster", "Local"] },
         "sessionAffinity": { "type": "string", "enum": ["None", "ClientIP"] }
+      }
+    },
+
+    "networkPolicy": {
+      "$comment": "Optional at the root for upgrades reusing values from before 0.3.1.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["enabled", "admin", "proxy"],
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "admin": { "$ref": "#/definitions/ingressSources" },
+        "proxy": { "$ref": "#/definitions/ingressSources" }
       }
     },
 
