@@ -103,10 +103,9 @@ snapshot:
 [Persisting simulations across restarts](#persisting-simulations-across-restarts) covers how
 the three moments -- startup import, periodic snapshot, preStop dump -- fit together.
 
-**Watch out:** a `ReadWriteOnce` volume pins you to one replica, and the chart says so at
-install time rather than letting a second Pod hang in `Pending`. And the *mode* is not part
-of a snapshot: if someone switches the running instance through the admin API, the Pod comes
-back in whatever `hoverfly.mode` says.
+**Watch out:** persistence supports at most one replica, even on a shared volume.
+The *mode* is not part of a snapshot: if someone switches the running instance through
+the admin API, the Pod comes back in whatever `hoverfly.mode` says.
 
 ### A mock defined in Git
 
@@ -236,20 +235,19 @@ How it works:
 | Every `snapshot.intervalSeconds` | The sidecar dumps `/api/v2/simulation` to the volume, if `snapshot.enabled` |
 | Graceful shutdown | The `preStop` hook takes a final dump before the container exits |
 
-Two caveats worth knowing:
-
-- A `ReadWriteOnce` volume cannot be attached by two Pods at once, so the chart forces
-  `strategy: Recreate` and refuses `replicaCount > 1` unless `persistence.accessModes`
-  contains `ReadWriteMany`.
-- The preStop hook needs to finish within `terminationGracePeriodSeconds`. Raise it if you
-  record large simulations.
-- An export that hears nothing from the admin API for `persistence.exportTimeoutSeconds`
-  (30 by default) gives up and leaves the previous snapshot in place; the sidecar logs every
-  such failure. The limit counts idle time, so a large export that keeps streaming is never
-  cut off.
+- With persistence enabled, use `replicaCount: 1` (or 0 to scale down). Even on
+  `ReadWriteMany`, each Pod has its own in-memory simulation but writes to the same file.
+  The chart forces `Recreate` so the old Pod stops before its replacement starts during
+  a rollout. This means downtime. Do not share the snapshot path across releases.
+- Allow time for authentication, export and shutdown in `terminationGracePeriodSeconds`.
+  Its default of 30 seconds equals the idle timeout of a single request. A failed
+  `preStop` export returns a hook error; it does not prevent Pod termination.
+- `persistence.exportTimeoutSeconds` limits idle time, not total transfer time.
+  The sidecar logs failed exports. An abrupt stop can lose all changes since the
+  last successful snapshot, not just one interval.
 
 Set `snapshot.nativeSidecar=true` on Kubernetes 1.29+ to run the snapshotter as a native
-sidecar, which guarantees it terminates *after* the main container rather than racing it.
+sidecar, which Kubernetes stops after the main container.
 Older clusters silently ignore `restartPolicy` on an init container, which would leave the
 snapshot loop running as an ordinary init container that never exits -- so the chart refuses
 to render below 1.29 rather than let you find out through a Pod that never starts.
@@ -289,18 +287,23 @@ ConfigMap simulations first, then `simulations.extraImports`, then the persisted
 ```yaml
 auth:
   enabled: true
-  username: admin
-  password: change-me
+  existingSecret: hoverfly-admin
 ```
 
-The chart creates the Secret for you; point `auth.existingSecret` at your own Secret (with
-`auth.usernameKey` / `auth.passwordKey`) if you manage credentials with an external operator.
+Use an existing Secret with the keys specified by `auth.usernameKey` and `auth.passwordKey`.
+Alternatively, the chart creates a Secret if you supply `auth.password` instead.
 
 The password is never written into the Deployment manifest — it reaches the container through
 `secretKeyRef`, and the snapshot helper exchanges it for a token at `/api/token-auth`.
 `/api/health` stays public under `-auth`, so probes and `helm test` keep working.
 
 ## Exposing admin and proxy on one hostname
+
+**Check access before publishing.** Enabling the default Ingress exposes admin paths.
+`NodePort` and `LoadBalancer` publish both ports, even with no Ingress. Authentication is
+off by default. Restrict access and enable authentication before exposing admin endpoints.
+The default split does not route `/api/token-auth` to admin; use a local port-forward
+for token requests.
 
 The admin API and the proxy listen on different ports. `ingress.hosts[].paths[].servicePortName`
 routes each path to the right one:
@@ -345,6 +348,17 @@ Kubernetes version, or starts rejecting values that used to render.
 Hoverfly patch updates ship in chart patch releases; a Hoverfly release that changes behaviour
 waits for a chart minor release. Pin `image.tag` to stay on a specific Hoverfly version.
 
+### 0.2.x → 0.3.0
+
+- **Persistent deployments now reject multiple replicas, including on RWX.** If you run
+  more than one, stop writes and back up each Pod's simulation before scaling down.
+  Reconcile differences manually: the chart cannot merge snapshots. Set `replicaCount: 1`
+  and plan for downtime during `Recreate` rollouts. Without persistence, the replica
+  count and rollout strategy are unchanged.
+- The default image moves from v1.12.16 to [v1.12.18](https://github.com/SpectoLabs/hoverfly/releases/tag/v1.12.18).
+  Review the [v1.12.17 fixes](https://github.com/SpectoLabs/hoverfly/releases/tag/v1.12.17)
+  if you use upstream client certificates or allowed origins for `bodyFile` URLs.
+
 ### 0.2.0 → 0.2.1
 
 Nothing to do. The default image moves from Hoverfly v1.12.13 to v1.12.16, which updates the Go
@@ -384,7 +398,7 @@ with comments, in [values.yaml](values.yaml) and validated by `values.schema.jso
 
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
-| replicaCount | int | `1` | Number of Hoverfly replicas. Note that simulations live in each Pod's memory: with more than one replica the instances diverge unless every simulation is supplied through `simulations`. |
+| replicaCount | int | `1` | At most one replica with persistence. Otherwise each replica has independent in-memory simulations. |
 | image.repository | string | `"spectolabs/hoverfly"` | Container image repository. |
 | image.tag | string | `.Chart.AppVersion` | Container image tag. |
 | resources | object | `{}` | Resource requests and limits for the hoverfly container. |
@@ -411,7 +425,7 @@ with comments, in [values.yaml](values.yaml) and validated by `values.schema.jso
 | persistence.existingClaim | string | `""` | Use an existing PVC instead of creating one. |
 | persistence.retain | bool | `false` | Keep the PVC on `helm uninstall` (`helm.sh/resource-policy: keep`). |
 | persistence.exportTimeoutSeconds | int | `30` | Seconds the preStop hook and the snapshot sidecar wait on a silent admin API before giving up on an export (`wget -T`); the previous snapshot stays in place. |
-| snapshot.enabled | bool | `false` | Run a sidecar that periodically dumps the simulation to the volume, so an OOMKill (where preStop never runs) loses at most one interval of traffic. Only takes effect together with `persistence.enabled`. |
+| snapshot.enabled | bool | `false` | Periodically save simulations to the volume. Requires `persistence.enabled`. |
 | snapshot.intervalSeconds | int | `600` | Seconds between snapshots. |
 | snapshot.nativeSidecar | bool | `false` | Run as a native sidecar (init container with `restartPolicy: Always`) so it terminates after the main container. Requires Kubernetes >= 1.29. |
 

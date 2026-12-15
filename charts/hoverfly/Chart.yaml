@@ -2,8 +2,8 @@ apiVersion: v2
 name: hoverfly
 description: Hoverfly API simulator, with optional persistence of simulations across Pod restarts
 type: application
-version: 0.2.1
-appVersion: "v1.12.16"
+version: 0.3.0
+appVersion: "v1.12.18"
 kubeVersion: ">=1.23.0-0"
 home: https://hoverfly.io
 icon: https://raw.githubusercontent.com/SpectoLabs/hoverfly/master/docs/_static/logo-large.png
@@ -35,20 +35,18 @@ annotations:
       url: https://github.com/afruktin/hoverfly-helm/issues
   artifacthub.io/images: |
     - name: hoverfly
-      image: docker.io/spectolabs/hoverfly:v1.12.16
+      image: docker.io/spectolabs/hoverfly:v1.12.18
   artifacthub.io/changes: |
     - kind: changed
-      description: Hoverfly v1.12.16, up from v1.12.13 -- Go runtime and dependency updates, no flag changes
-      links:
-        - name: Hoverfly v1.12.16 release notes
-          url: https://github.com/SpectoLabs/hoverfly/releases/tag/v1.12.16
-    - kind: fixed
-      description: The preStop hook and the snapshot sidecar no longer wait up to 15 minutes on a hung admin API; an export gives up after persistence.exportTimeoutSeconds of silence and keeps the previous snapshot
-    - kind: added
-      description: persistence.exportTimeoutSeconds, 30 by default; it counts idle time, so a large export that keeps streaming is never cut off
+      description: Persistent deployments now use Recreate and allow at most one replica, including on ReadWriteMany volumes
     - kind: changed
-      description: The snapshot sidecar logs a failed snapshot instead of dropping it silently
-    - kind: added
-      description: Upgrading section in the chart README with the versioning policy and notes for every minor release
-    - kind: added
-      description: CI upgrades the previous release in place for every patch release
+      description: Update Hoverfly from v1.12.16 to v1.12.18
+      links:
+        - name: Hoverfly v1.12.17 release notes
+          url: https://github.com/SpectoLabs/hoverfly/releases/tag/v1.12.17
+        - name: Hoverfly v1.12.18 release notes
+          url: https://github.com/SpectoLabs/hoverfly/releases/tag/v1.12.18
+    - kind: fixed
+      description: Report failed preStop exports instead of returning success
+    - kind: changed
+      description: Warn about exposed admin endpoints without authentication and tight shutdown timeouts in Helm notes

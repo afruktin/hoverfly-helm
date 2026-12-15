@@ -314,14 +314,12 @@ preStop hook: dump the in-memory simulation onto the volume before shutdown.
 */}}
 {{- define "hoverfly.script.preStop" -}}
 {{ include "hoverfly.script.lib" . }}
-hf_snapshot || true
+hf_snapshot || { echo "preStop snapshot failed" >&2; exit 1; }
 {{- end }}
 
 {{/*
-Snapshot sidecar: periodic dump, so an OOMKill (where preStop never runs)
-loses at most one interval of recorded traffic. A failed dump leaves the
-previous snapshot in place and says so in the sidecar's log, which is the only
-place a persistence failure can surface before the next restart.
+The last successful snapshot survives an abrupt stop. Log periodic export
+failures so the operator knows that the snapshot may be stale.
 */}}
 {{- define "hoverfly.script.snapshotLoop" -}}
 {{ include "hoverfly.script.lib" . }}
@@ -384,9 +382,7 @@ otherwise surface as a stuck Pod or a confusing API error.
 {{- end -}}
 {{- end -}}
 {{- if and .Values.persistence.enabled (gt (int .Values.replicaCount) 1) -}}
-{{- if not (has "ReadWriteMany" .Values.persistence.accessModes) -}}
-{{- $errors = append $errors "  - persistence.enabled=true with replicaCount>1 requires persistence.accessModes to contain ReadWriteMany.\n    With ReadWriteOnce only one Pod can attach the volume and the others stay Pending forever.\n    Either set replicaCount=1, or use a ReadWriteMany StorageClass." -}}
-{{- end -}}
+{{- $errors = append $errors "  - persistence.enabled=true allows only one snapshot writer. Set replicaCount to 0 or 1; even on ReadWriteMany, replicas would overwrite each other's simulations." -}}
 {{- end -}}
 {{- if and .Values.persistence.enabled .Values.snapshot.enabled .Values.snapshot.nativeSidecar -}}
 {{- if not (semverCompare ">=1.29.0-0" .Capabilities.KubeVersion.Version) -}}
