@@ -321,6 +321,110 @@ ingress:
         - {path: /,           pathType: Prefix, servicePortName: proxy}
 ```
 
+## Gateway API
+
+Use an [HTTPRoute](https://gateway-api.sigs.k8s.io/reference/api-types/httproute/)
+to serve simulations through an existing Gateway. The cluster needs the HTTPRoute v1
+CRD and a Gateway controller. The chart does not install either or create a Gateway.
+
+```yaml
+httpRoute:
+  enabled: true
+  parentRefs:
+    - name: edge
+      namespace: infra
+      sectionName: https
+  hostnames:
+    - mock.example.org
+```
+
+Set `sectionName` to the listener name, not the protocol. Configure TLS on the
+Gateway. For a Gateway in another namespace, its listener must [allow routes from
+the release namespace](https://gateway-api.sigs.k8s.io/guides/multiple-ns/).
+The chart requires explicit hostnames so enabling a route cannot accidentally
+claim every host on a shared listener.
+
+By default all paths go to `service.proxyPort` in webserver mode. For example, to
+serve only requests under `/mock`, add this rule to the route:
+
+```yaml
+httpRoute:
+  enabled: true
+  parentRefs: [{name: edge, namespace: infra, sectionName: https}]
+  hostnames: [mock.example.org]
+  rules:
+    - matches:
+        - path: {type: PathPrefix, value: /mock}
+```
+
+Paths are forwarded unchanged unless rewritten. Rules accept Gateway API matches
+and optional `RequestHeaderModifier`, `ResponseHeaderModifier` or `URLRewrite` filters
+where supported by the controller. The chart sets `backendRefs` for every rule.
+The webserver route never targets admin and requires `hoverfly.webserver: true`.
+
+Ingress and HTTPRoute are independent. During migration, check `Accepted=True` and
+`ResolvedRefs=True` for the intended parent in `kubectl describe httproute <name>`,
+then test a known simulation through the Gateway before removing the old Ingress.
+An existing Ingress can still expose admin paths. If you restrict proxy traffic
+with NetworkPolicy, allow the Gateway data plane in `networkPolicy.proxy.allowedFrom`.
+
+### Dashboard and admin API
+
+Enable `httpRoute.admin` separately to expose the admin port. This example uses a dedicated hostname.
+It works even with `httpRoute.enabled: false` or in forward proxy mode. The admin
+route never inherits the webserver's Gateway, hostnames, rules or annotations.
+
+```yaml
+auth:
+  enabled: true
+  existingSecret: hoverfly-admin
+httpRoute:
+  enabled: true
+  parentRefs: [{name: edge, namespace: infra, sectionName: https}]
+  hostnames: [mock.example.org]
+  admin:
+    enabled: true
+    parentRefs: [{name: internal, namespace: infra, sectionName: https}]
+    hostnames: [admin.example.org]
+```
+
+By default the second HTTPRoute (`<fullname>-admin`) sends all paths on its host to
+`service.adminPort`, including `/dashboard`, `/api/v2` and `/api/token-auth`.
+The same paths on the webserver host remain available for simulations. Use a
+private HTTPS listener and protect admin access. Enabling a route does not
+enable authentication. With NetworkPolicy enabled, allow the internal Gateway
+data plane in `networkPolicy.admin.allowedFrom`; the Helm test exception alone
+does not grant access to the Gateway.
+
+### Share a hostname by path
+
+On the same listener, keep the webserver's default `PathPrefix: /` and give admin
+more specific matches. Do not leave both routes at their default `/` on that listener.
+
+```yaml
+auth:
+  enabled: true
+  existingSecret: hoverfly-admin
+httpRoute:
+  enabled: true
+  parentRefs: [{name: edge, namespace: infra, sectionName: https}]
+  hostnames: [hoverfly.example.org]
+  admin:
+    enabled: true
+    parentRefs: [{name: edge, namespace: infra, sectionName: https}]
+    hostnames: [hoverfly.example.org]
+    rules:
+      - matches:
+          - path: {type: PathPrefix, value: /dashboard}
+          - path: {type: PathPrefix, value: /api/v2}
+          - path: {type: Exact, value: /api/token-auth}
+          - path: {type: Exact, value: /api/health}
+```
+
+These paths go to admin, not to simulations. All other paths go to the
+webserver. If you also need to simulate those paths, use separate hostnames
+or separate Gateways instead.
+
 ## Network policy
 
 The chart creates no NetworkPolicy by default. With `networkPolicy.enabled: true`, the
@@ -379,6 +483,11 @@ Kubernetes version, or starts rejecting values that used to render.
 
 Hoverfly patch updates ship in chart patch releases; a Hoverfly release that changes behaviour
 waits for a chart minor release. Pin `image.tag` to stay on a specific Hoverfly version.
+
+### 0.3.1 → 0.3.2
+
+No action required. [Gateway API](#gateway-api) support is disabled by default.
+Existing Ingress and NetworkPolicy settings are unchanged.
 
 ### 0.3.0 → 0.3.1
 
@@ -487,6 +596,18 @@ with comments, in [values.yaml](values.yaml) and validated by `values.schema.jso
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
 | service.type | string | `"ClusterIP"` | Service type. |
+| httpRoute.enabled | bool | `false` | Create an HTTPRoute v1 for the webserver. |
+| httpRoute.parentRefs | list | `[]` | Existing Gateway references. Required when enabled. |
+| httpRoute.hostnames | list | `[]` | Explicit listener hostnames. Required when enabled. |
+| httpRoute.rules | list | `[{"matches":[{"path":{"type":"PathPrefix","value":"/"}}]}]` | HTTP matches and optional filters. |
+| httpRoute.labels | object | `{}` | Extra labels on the HTTPRoute. |
+| httpRoute.annotations | object | `{}` | Annotations on the HTTPRoute. |
+| httpRoute.admin.enabled | bool | `false` | Create a separate HTTPRoute for the dashboard and admin API. |
+| httpRoute.admin.parentRefs | list | `[]` | Explicit Gateway references for admin. Required when enabled. |
+| httpRoute.admin.hostnames | list | `[]` | Explicit admin hostnames. May overlap webserver hostnames. |
+| httpRoute.admin.rules | list | `[{"matches":[{"path":{"type":"PathPrefix","value":"/"}}]}]` | Admin matches and optional filters. |
+| httpRoute.admin.labels | object | `{}` | Extra labels on the admin HTTPRoute. |
+| httpRoute.admin.annotations | object | `{}` | Annotations on the admin HTTPRoute. |
 | networkPolicy.enabled | bool | `false` | Create an ingress-only NetworkPolicy for the Hoverfly Pod. |
 | networkPolicy.admin.allowedFrom | list | `[]` | Admin sources in addition to the Helm test Pod. |
 | networkPolicy.proxy.allowedFrom | list | `[{}]` | Proxy sources. Use `[]` to omit the proxy rule. |

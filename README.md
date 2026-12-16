@@ -55,9 +55,9 @@ Every values example in [charts/hoverfly/README.md](charts/hoverfly/README.md) i
 well, by [.github/scripts/render-doc-examples.py](.github/scripts/render-doc-examples.py), so a
 renamed value or a new validation breaks the build rather than a reader's terminal.
 
-Two gaps worth knowing. kind cannot run anything near the 1.23 floor the chart advertises, so the
-lower bound of `kubeVersion` is only checked by rendering. And the Ingress is not installed in CI,
-because a cluster with no ingress controller cannot make it ready.
+CI checks the Kubernetes 1.23 floor by rendering only. It also renders Ingress and
+[HTTPRoute](charts/hoverfly/README.md#gateway-api) without installing them: the kind
+cluster has no Ingress controller or Gateway API installation.
 
 `charts/hoverfly/README.md` is written by hand: it documents the common values, and
 `charts/hoverfly/values.yaml` is the full reference. Keep both in step when adding a value.
@@ -70,9 +70,12 @@ Bump `version` in `charts/hoverfly/Chart.yaml` as the
 [chart-releaser](https://github.com/helm/chart-releaser-action) packages the chart,
 creates a GitHub release and updates `index.yaml` on the `gh-pages` branch.
 
-Always release through a pull request. chart-testing only tests charts that changed against
-`main`, so a direct push to `main` finds nothing changed and passes without running a single
-test.
+Preview the GitHub release notes with `bash .github/scripts/generate-release-notes.sh`
+from the repository root (requires Mike Farah's yq v4). CI checks that the generated
+`RELEASE_NOTES.md` is packaged. Do not commit the generated file.
+
+Wait for PR checks before merging. The release workflow runs independently on a
+push to `main` that changes chart files; it does not wait for chart-testing.
 
 ## License
 

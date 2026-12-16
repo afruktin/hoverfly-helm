@@ -2,7 +2,7 @@ apiVersion: v2
 name: hoverfly
 description: Hoverfly API simulator, with optional persistence of simulations across Pod restarts
 type: application
-version: 0.3.1
+version: 0.3.2
 appVersion: "v1.12.18"
 kubeVersion: ">=1.23.0-0"
 home: https://hoverfly.io
@@ -38,4 +38,6 @@ annotations:
       image: docker.io/spectolabs/hoverfly:v1.12.18
   artifacthub.io/changes: |
     - kind: added
-      description: Optional ingress NetworkPolicy with separate sources for the admin and proxy ports
+      description: Publish simulations and the admin API through independent HTTPRoute v1 resources on shared or separate hostnames
+    - kind: fixed
+      description: GitHub releases now show the changes for each chart version instead of the chart description

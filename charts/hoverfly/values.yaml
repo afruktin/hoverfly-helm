@@ -246,6 +246,37 @@ ingress:
   # -- TLS configuration, for example `[{secretName: hoverfly-tls, hosts: [hoverfly.local]}]`.
   tls: []
 
+httpRoute:
+  # -- Publish the webserver through an existing Gateway. Independent of admin.enabled.
+  enabled: false
+  # -- Gateway references, e.g. [{name: edge, namespace: infra, sectionName: https}].
+  parentRefs: []
+  # -- Require explicit hosts to avoid a catch-all on a shared listener.
+  hostnames: []
+  labels: {}
+  annotations: {}
+  # -- HTTPRoute matches and optional filters. The chart supplies backendRefs.
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+  admin:
+    # -- Create a separate HTTPRoute for the dashboard and admin API, even in proxy mode.
+    enabled: false
+    # -- Explicit Gateway references for admin. Never inherited from the webserver.
+    parentRefs: []
+    # -- Admin hosts may overlap the webserver hosts. Prefer a private HTTPS listener.
+    hostnames: []
+    labels: {}
+    annotations: {}
+    # -- Defaults to all paths. On a shared host and listener, match only admin paths.
+    rules:
+      - matches:
+          - path:
+              type: PathPrefix
+              value: /
+
 # -- Liveness probe. Set `enabled: false` to drop it; every other field is passed through verbatim.
 livenessProbe:
   enabled: true

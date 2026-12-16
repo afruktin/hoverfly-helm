@@ -1,0 +1,57 @@
+{{- $web := .Values.httpRoute | default dict -}}
+{{- $admin := $web.admin | default dict -}}
+{{- if and $web.enabled (not .Values.hoverfly.webserver) -}}
+{{- fail "httpRoute requires hoverfly.webserver=true; do not expose a forward proxy" -}}
+{{- end -}}
+{{- $fullName := include "hoverfly.fullname" . -}}
+{{- $service := .Values.service -}}
+{{- if and (or $web.enabled $admin.enabled) (or (not $service.proxyPort) (not $service.adminPort) (eq (int $service.proxyPort) (int $service.adminPort))) -}}
+{{- fail "HTTPRoute requires distinct service.proxyPort and service.adminPort values" -}}
+{{- end -}}
+{{- range $target := list
+    (dict "key" "httpRoute" "route" $web "name" $fullName "port" $service.proxyPort)
+    (dict "key" "httpRoute.admin" "route" $admin "name" (printf "%s-admin" $fullName) "port" $service.adminPort) }}
+{{- $route := $target.route -}}
+{{- if $route.enabled -}}
+{{- if not $route.parentRefs -}}
+{{- fail (printf "%s.parentRefs must reference at least one existing Gateway" $target.key) -}}
+{{- end -}}
+{{- if not $route.hostnames -}}
+{{- fail (printf "%s.hostnames must contain at least one explicit hostname" $target.key) -}}
+{{- end -}}
+{{- $annotations := merge (deepCopy (default dict $route.annotations)) (deepCopy $.Values.commonAnnotations) -}}
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: {{ $target.name | quote }}
+  labels:
+    {{- include "hoverfly.labels" $ | nindent 4 }}
+    {{- with $route.labels }}
+    {{- include "hoverfly.tplvalues" (dict "value" . "context" $) | nindent 4 }}
+    {{- end }}
+  {{- with $annotations }}
+  annotations:
+    {{- include "hoverfly.tplvalues" (dict "value" . "context" $) | nindent 4 }}
+  {{- end }}
+spec:
+  parentRefs:
+    {{- toYaml $route.parentRefs | nindent 4 }}
+  hostnames:
+    {{- toYaml $route.hostnames | nindent 4 }}
+  rules:
+    {{- range $route.rules }}
+    - backendRefs:
+        - name: {{ $fullName | quote }}
+          port: {{ $target.port }}
+      {{- with .matches }}
+      matches:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .filters }}
+      filters:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+    {{- end }}
+{{- end }}
+{{ end }}

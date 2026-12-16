@@ -1,0 +1,328 @@
+suite: HTTPRoute
+release:
+  name: rel
+tests:
+  - it: does not require Gateway API by default
+    templates: [templates/httproute.yaml]
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: binds an existing listener to the webserver Service port only
+    templates: [templates/httproute.yaml]
+    set:
+      httpRoute.enabled: true
+      httpRoute.parentRefs:
+        - {name: edge, namespace: infra, sectionName: https}
+      httpRoute.hostnames: [mock.example.org]
+      service.proxyPort: 8081
+      fullnameOverride: simulator
+      networkPolicy.enabled: true
+    asserts:
+      - hasDocuments:
+          count: 1
+      - isKind:
+          of: HTTPRoute
+      - isAPIVersion:
+          of: gateway.networking.k8s.io/v1
+      - equal:
+          path: metadata.name
+          value: simulator
+      - equal:
+          path: spec.parentRefs
+          value:
+            - {name: edge, namespace: infra, sectionName: https}
+      - equal:
+          path: spec.hostnames
+          value: [mock.example.org]
+      - equal:
+          path: spec.rules
+          value:
+            - matches:
+                - path: {type: PathPrefix, value: /}
+              backendRefs:
+                - {name: simulator, port: 8081}
+
+  - it: preserves matches and filters and targets the same Service in each rule
+    templates: [templates/httproute.yaml]
+    set:
+      httpRoute.enabled: true
+      httpRoute.parentRefs: [{name: edge}]
+      httpRoute.hostnames: [mock.example.org, api.example.org]
+      httpRoute.rules:
+        - matches:
+            - path: {type: Exact, value: /hello}
+          filters:
+            - type: RequestHeaderModifier
+              requestHeaderModifier:
+                set:
+                  - {name: X-Source, value: gateway}
+        - matches:
+            - path: {type: PathPrefix, value: /v2}
+      commonAnnotations: {owner: team}
+      httpRoute.annotations: {owner: route}
+      httpRoute.labels: {component: mock}
+    asserts:
+      - equal:
+          path: metadata.annotations.owner
+          value: route
+      - equal:
+          path: metadata.labels.component
+          value: mock
+      - equal:
+          path: spec.rules[0].matches[0].path
+          value: {type: Exact, value: /hello}
+      - equal:
+          path: spec.rules[0].filters[0].requestHeaderModifier.set[0]
+          value: {name: X-Source, value: gateway}
+      - equal:
+          path: spec.rules[0].backendRefs
+          value: [{name: rel-hoverfly, port: 8500}]
+      - equal:
+          path: spec.rules[1].backendRefs
+          value: [{name: rel-hoverfly, port: 8500}]
+      - notExists:
+          path: spec.rules[1].filters
+
+  - it: keeps Ingress independent during migration
+    templates: [templates/ingress.yaml, templates/httproute.yaml]
+    set:
+      ingress.enabled: true
+      httpRoute.enabled: true
+      httpRoute.parentRefs: [{name: edge}]
+      httpRoute.hostnames: [mock.example.org]
+    asserts:
+      - isKind:
+          of: Ingress
+        template: templates/ingress.yaml
+      - isKind:
+          of: HTTPRoute
+        template: templates/httproute.yaml
+
+  - it: requires a parent Gateway
+    templates: [templates/httproute.yaml]
+    set:
+      httpRoute.enabled: true
+      httpRoute.hostnames: [mock.example.org]
+    asserts:
+      - failedTemplate:
+          errorPattern: httpRoute.parentRefs
+
+  - it: does not implicitly accept all hostnames
+    templates: [templates/httproute.yaml]
+    set:
+      httpRoute.enabled: true
+      httpRoute.parentRefs: [{name: edge}]
+    asserts:
+      - failedTemplate:
+          errorPattern: httpRoute.hostnames
+
+  - it: refuses to publish a forward proxy
+    templates: [templates/httproute.yaml]
+    set:
+      httpRoute.enabled: true
+      httpRoute.parentRefs: [{name: edge}]
+      httpRoute.hostnames: [mock.example.org]
+      hoverfly.webserver: false
+    asserts:
+      - failedTemplate:
+          errorPattern: hoverfly.webserver=true
+
+  - it: rejects a backend override instead of exposing admin
+    templates: [templates/httproute.yaml]
+    set:
+      httpRoute.enabled: true
+      httpRoute.parentRefs: [{name: edge}]
+      httpRoute.hostnames: [mock.example.org]
+      httpRoute.rules:
+        - backendRefs: [{name: rel-hoverfly, port: 8888}]
+    asserts:
+      - failedTemplate:
+          errorPattern: backendRefs
+
+  - it: rejects ambiguous Service ports
+    templates: [templates/httproute.yaml]
+    set:
+      httpRoute.enabled: true
+      httpRoute.parentRefs: [{name: edge}]
+      httpRoute.hostnames: [mock.example.org]
+      service.proxyPort: 8888
+    asserts:
+      - failedTemplate:
+          errorPattern: service.proxyPort
+
+  - it: rejects IP addresses as route hostnames
+    templates: [templates/httproute.yaml]
+    set:
+      httpRoute.enabled: true
+      httpRoute.parentRefs: [{name: edge}]
+      httpRoute.hostnames: [192.0.2.1]
+    asserts:
+      - failedTemplate:
+          errorPattern: hostnames
+
+  - it: rejects a misspelled path value instead of matching all requests
+    templates: [templates/httproute.yaml]
+    set:
+      httpRoute.enabled: true
+      httpRoute.parentRefs: [{name: edge}]
+      httpRoute.hostnames: [mock.example.org]
+      httpRoute.rules:
+        - matches:
+            - path: {type: PathPrefix, valeu: /mock}
+    asserts:
+      - failedTemplate:
+          errorPattern: valeu
+
+  - it: routes admin and webserver on separate hosts and listeners
+    templates: [templates/httproute.yaml]
+    set:
+      fullnameOverride: simulator
+      service.adminPort: 9080
+      httpRoute.enabled: true
+      httpRoute.parentRefs: [{name: public}]
+      httpRoute.hostnames: [mock.example.org]
+      httpRoute.annotations: {scope: public}
+      httpRoute.admin.enabled: true
+      httpRoute.admin.parentRefs: [{name: private, namespace: infra, sectionName: https}]
+      httpRoute.admin.hostnames: [admin.example.org]
+      httpRoute.admin.annotations: {scope: internal}
+      auth.enabled: true
+      auth.existingSecret: hoverfly-admin
+    asserts:
+      - hasDocuments:
+          count: 2
+      - equal:
+          path: spec.rules[0].backendRefs
+          value: [{name: simulator, port: 8500}]
+        documentIndex: 0
+      - equal:
+          path: metadata.name
+          value: simulator-admin
+        documentIndex: 1
+      - equal:
+          path: metadata.annotations.scope
+          value: internal
+        documentIndex: 1
+      - equal:
+          path: spec.parentRefs
+          value: [{name: private, namespace: infra, sectionName: https}]
+        documentIndex: 1
+      - equal:
+          path: spec.hostnames
+          value: [admin.example.org]
+        documentIndex: 1
+      - equal:
+          path: spec.rules
+          value:
+            - matches:
+                - path: {type: PathPrefix, value: /}
+              backendRefs: [{name: simulator, port: 9080}]
+        documentIndex: 1
+
+  - it: can publish just admin in forward proxy mode with custom matches
+    templates: [templates/httproute.yaml]
+    set:
+      hoverfly.webserver: false
+      httpRoute.admin.enabled: true
+      httpRoute.admin.parentRefs: [{name: private}]
+      httpRoute.admin.hostnames: [admin.example.org]
+      httpRoute.admin.rules:
+        - matches:
+            - path: {type: Exact, value: /api/health}
+    asserts:
+      - hasDocuments:
+          count: 1
+      - equal:
+          path: spec.rules[0].backendRefs
+          value: [{name: rel-hoverfly, port: 8888}]
+      - equal:
+          path: spec.rules[0].matches[0].path.value
+          value: /api/health
+
+  - it: never inherits the webserver Gateway for admin
+    templates: [templates/httproute.yaml]
+    set:
+      httpRoute.enabled: true
+      httpRoute.parentRefs: [{name: public}]
+      httpRoute.hostnames: [mock.example.org]
+      httpRoute.admin.enabled: true
+      httpRoute.admin.hostnames: [admin.example.org]
+    asserts:
+      - failedTemplate:
+          errorPattern: httpRoute.admin.parentRefs
+
+  - it: requires explicit admin hostnames
+    templates: [templates/httproute.yaml]
+    set:
+      httpRoute.admin.enabled: true
+      httpRoute.admin.parentRefs: [{name: private}]
+    asserts:
+      - failedTemplate:
+          errorPattern: httpRoute.admin.hostnames
+
+  - it: splits a shared hostname by path on the same Gateway
+    templates: [templates/httproute.yaml]
+    set:
+      httpRoute.enabled: true
+      httpRoute.parentRefs: [{name: edge}]
+      httpRoute.hostnames: [mock.example.org]
+      httpRoute.admin.enabled: true
+      httpRoute.admin.parentRefs: [{name: edge}]
+      httpRoute.admin.hostnames: [mock.example.org]
+      httpRoute.admin.rules:
+        - matches:
+            - path: {type: PathPrefix, value: /dashboard}
+            - path: {type: PathPrefix, value: /api/v2}
+            - path: {type: Exact, value: /api/token-auth}
+            - path: {type: Exact, value: /api/health}
+    asserts:
+      - hasDocuments:
+          count: 2
+      - equal:
+          path: spec.hostnames
+          value: [mock.example.org]
+      - equal:
+          path: spec.parentRefs
+          value: [{name: edge}]
+      - equal:
+          path: spec.rules
+          value:
+            - matches:
+                - path: {type: PathPrefix, value: /}
+              backendRefs: [{name: rel-hoverfly, port: 8500}]
+        documentIndex: 0
+      - equal:
+          path: spec.rules
+          value:
+            - matches:
+                - path: {type: PathPrefix, value: /dashboard}
+                - path: {type: PathPrefix, value: /api/v2}
+                - path: {type: Exact, value: /api/token-auth}
+                - path: {type: Exact, value: /api/health}
+              backendRefs: [{name: rel-hoverfly, port: 8888}]
+        documentIndex: 1
+
+  - it: allows the same hostname and root path on different Gateways
+    templates: [templates/httproute.yaml]
+    set:
+      httpRoute.enabled: true
+      httpRoute.parentRefs: [{name: public}]
+      httpRoute.hostnames: [mock.example.org]
+      httpRoute.admin.enabled: true
+      httpRoute.admin.parentRefs: [{name: private}]
+      httpRoute.admin.hostnames: [mock.example.org]
+    asserts:
+      - hasDocuments:
+          count: 2
+      - equal:
+          path: spec.rules[0].matches[0].path.value
+          value: /
+      - equal:
+          path: spec.parentRefs[0].name
+          value: public
+        documentIndex: 0
+      - equal:
+          path: spec.parentRefs[0].name
+          value: private
+        documentIndex: 1
