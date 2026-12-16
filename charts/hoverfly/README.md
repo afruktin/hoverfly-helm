@@ -321,6 +321,54 @@ ingress:
         - {path: /,           pathType: Prefix, servicePortName: proxy}
 ```
 
+## Gateway API
+
+Use an [HTTPRoute](https://gateway-api.sigs.k8s.io/reference/api-types/httproute/)
+to serve simulations through an existing Gateway. The cluster needs the HTTPRoute v1
+CRD and a Gateway controller. The chart does not install either or create a Gateway.
+
+```yaml
+httpRoute:
+  enabled: true
+  parentRefs:
+    - name: edge
+      namespace: infra
+      sectionName: https
+  hostnames:
+    - mock.example.org
+```
+
+Set `sectionName` to the listener name, not the protocol. Configure TLS on the
+Gateway. For a Gateway in another namespace, its listener must [allow routes from
+the release namespace](https://gateway-api.sigs.k8s.io/guides/multiple-ns/).
+The chart requires explicit hostnames so enabling a route cannot accidentally
+claim every host on a shared listener.
+
+By default all paths go to `service.proxyPort` in webserver mode. For example, to
+serve only requests under `/mock`, add this rule to the route:
+
+```yaml
+httpRoute:
+  enabled: true
+  parentRefs: [{name: edge, namespace: infra, sectionName: https}]
+  hostnames: [mock.example.org]
+  rules:
+    - matches:
+        - path: {type: PathPrefix, value: /mock}
+```
+
+Paths are forwarded unchanged unless rewritten. Rules accept Gateway API matches
+and optional `RequestHeaderModifier`, `ResponseHeaderModifier` or `URLRewrite` filters
+where supported by the controller. The chart sets `backendRefs` for every rule.
+It never routes to the admin port and does not support forward proxy mode.
+Use port-forward for admin access.
+
+Ingress and HTTPRoute are independent. During migration, check `Accepted=True` and
+`ResolvedRefs=True` for the intended parent in `kubectl describe httproute <name>`,
+then test a known simulation through the Gateway before removing the old Ingress.
+An existing Ingress can still expose admin paths. If you restrict proxy traffic
+with NetworkPolicy, allow the Gateway data plane in `networkPolicy.proxy.allowedFrom`.
+
 ## Network policy
 
 The chart creates no NetworkPolicy by default. With `networkPolicy.enabled: true`, the
@@ -379,6 +427,11 @@ Kubernetes version, or starts rejecting values that used to render.
 
 Hoverfly patch updates ship in chart patch releases; a Hoverfly release that changes behaviour
 waits for a chart minor release. Pin `image.tag` to stay on a specific Hoverfly version.
+
+### 0.3.1 → 0.3.2
+
+No action required. [Gateway API](#gateway-api) support is disabled by default.
+Existing Ingress and NetworkPolicy settings are unchanged.
 
 ### 0.3.0 → 0.3.1
 
@@ -487,6 +540,12 @@ with comments, in [values.yaml](values.yaml) and validated by `values.schema.jso
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
 | service.type | string | `"ClusterIP"` | Service type. |
+| httpRoute.enabled | bool | `false` | Create an HTTPRoute v1 for the webserver. |
+| httpRoute.parentRefs | list | `[]` | Existing Gateway references. Required when enabled. |
+| httpRoute.hostnames | list | `[]` | Explicit listener hostnames. Required when enabled. |
+| httpRoute.rules | list | `[{"matches":[{"path":{"type":"PathPrefix","value":"/"}}]}]` | HTTP matches and optional filters. |
+| httpRoute.labels | object | `{}` | Extra labels on the HTTPRoute. |
+| httpRoute.annotations | object | `{}` | Annotations on the HTTPRoute. |
 | networkPolicy.enabled | bool | `false` | Create an ingress-only NetworkPolicy for the Hoverfly Pod. |
 | networkPolicy.admin.allowedFrom | list | `[]` | Admin sources in addition to the Helm test Pod. |
 | networkPolicy.proxy.allowedFrom | list | `[{}]` | Proxy sources. Use `[]` to omit the proxy rule. |

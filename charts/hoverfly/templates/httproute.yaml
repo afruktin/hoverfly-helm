@@ -1,0 +1,49 @@
+{{- $route := .Values.httpRoute | default dict -}}
+{{- if $route.enabled -}}
+{{- if not $route.parentRefs -}}
+{{- fail "httpRoute.parentRefs must reference at least one existing Gateway" -}}
+{{- end -}}
+{{- if not $route.hostnames -}}
+{{- fail "httpRoute.hostnames must contain at least one explicit hostname" -}}
+{{- end -}}
+{{- if not .Values.hoverfly.webserver -}}
+{{- fail "httpRoute requires hoverfly.webserver=true; do not expose a forward proxy" -}}
+{{- end -}}
+{{- if or (not .Values.service.proxyPort) (eq (int .Values.service.proxyPort) (int .Values.service.adminPort)) -}}
+{{- fail "httpRoute requires service.proxyPort to be set and distinct from service.adminPort" -}}
+{{- end -}}
+{{- $fullName := include "hoverfly.fullname" . -}}
+{{- $annotations := merge (deepCopy (default dict $route.annotations)) (deepCopy .Values.commonAnnotations) -}}
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: {{ $fullName | quote }}
+  labels:
+    {{- include "hoverfly.labels" . | nindent 4 }}
+    {{- with $route.labels }}
+    {{- include "hoverfly.tplvalues" (dict "value" . "context" $) | nindent 4 }}
+    {{- end }}
+  {{- with $annotations }}
+  annotations:
+    {{- include "hoverfly.tplvalues" (dict "value" . "context" $) | nindent 4 }}
+  {{- end }}
+spec:
+  parentRefs:
+    {{- toYaml $route.parentRefs | nindent 4 }}
+  hostnames:
+    {{- toYaml $route.hostnames | nindent 4 }}
+  rules:
+    {{- range $route.rules }}
+    - backendRefs:
+        - name: {{ $fullName | quote }}
+          port: {{ $.Values.service.proxyPort }}
+      {{- with .matches }}
+      matches:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .filters }}
+      filters:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+    {{- end }}
+{{- end }}

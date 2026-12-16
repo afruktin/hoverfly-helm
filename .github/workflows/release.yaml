@@ -31,6 +31,10 @@ jobs:
         with:
           version: v3.16.3
 
+      # cr reads release notes from the packaged chart, not the repository root.
+      - name: Generate release notes from Artifact Hub changes
+        run: bash .github/scripts/generate-release-notes.sh > charts/hoverfly/RELEASE_NOTES.md
+
       - name: Run chart-releaser
         uses: helm/chart-releaser-action@v1.6.0
         with:
@@ -43,3 +47,4 @@ jobs:
           # Safe only while this repo holds exactly one chart -- with two charts
           # sharing a version the tags would collide.
           CR_RELEASE_NAME_TEMPLATE: "v{{ .Version }}"
+          CR_RELEASE_NOTES_FILE: "RELEASE_NOTES.md"

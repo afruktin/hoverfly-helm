@@ -22,6 +22,13 @@ Nothing is simulated yet. Until you load a simulation, every request to port
 
 Set `simulations.inline` to have the chart load them for you on every start.
 {{- end }}
+{{- if (.Values.httpRoute).enabled }}
+
+HTTPRoute {{ include "hoverfly.fullname" . }}: {{ join ", " .Values.httpRoute.hostnames }} -> webserver only.
+Check Accepted and ResolvedRefs on the intended Gateway listener:
+
+  kubectl --namespace {{ .Release.Namespace }} describe httproute {{ include "hoverfly.fullname" . }}
+{{- end }}
 {{- $exposed := has .Values.service.type (list "NodePort" "LoadBalancer") }}
 {{- if .Values.ingress.enabled }}
 

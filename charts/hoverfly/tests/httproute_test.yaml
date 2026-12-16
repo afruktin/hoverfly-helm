@@ -1,0 +1,173 @@
+suite: HTTPRoute
+release:
+  name: rel
+tests:
+  - it: does not require Gateway API by default
+    templates: [templates/httproute.yaml]
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: binds an existing listener to the webserver Service port only
+    templates: [templates/httproute.yaml]
+    set:
+      httpRoute.enabled: true
+      httpRoute.parentRefs:
+        - {name: edge, namespace: infra, sectionName: https}
+      httpRoute.hostnames: [mock.example.org]
+      service.proxyPort: 8081
+      fullnameOverride: simulator
+      networkPolicy.enabled: true
+    asserts:
+      - isKind:
+          of: HTTPRoute
+      - isAPIVersion:
+          of: gateway.networking.k8s.io/v1
+      - equal:
+          path: metadata.name
+          value: simulator
+      - equal:
+          path: spec.parentRefs
+          value:
+            - {name: edge, namespace: infra, sectionName: https}
+      - equal:
+          path: spec.hostnames
+          value: [mock.example.org]
+      - equal:
+          path: spec.rules
+          value:
+            - matches:
+                - path: {type: PathPrefix, value: /}
+              backendRefs:
+                - {name: simulator, port: 8081}
+
+  - it: preserves matches and filters and targets the same Service in each rule
+    templates: [templates/httproute.yaml]
+    set:
+      httpRoute.enabled: true
+      httpRoute.parentRefs: [{name: edge}]
+      httpRoute.hostnames: [mock.example.org, api.example.org]
+      httpRoute.rules:
+        - matches:
+            - path: {type: Exact, value: /hello}
+          filters:
+            - type: RequestHeaderModifier
+              requestHeaderModifier:
+                set:
+                  - {name: X-Source, value: gateway}
+        - matches:
+            - path: {type: PathPrefix, value: /v2}
+      commonAnnotations: {owner: team}
+      httpRoute.annotations: {owner: route}
+      httpRoute.labels: {component: mock}
+    asserts:
+      - equal:
+          path: metadata.annotations.owner
+          value: route
+      - equal:
+          path: metadata.labels.component
+          value: mock
+      - equal:
+          path: spec.rules[0].matches[0].path
+          value: {type: Exact, value: /hello}
+      - equal:
+          path: spec.rules[0].filters[0].requestHeaderModifier.set[0]
+          value: {name: X-Source, value: gateway}
+      - equal:
+          path: spec.rules[0].backendRefs
+          value: [{name: rel-hoverfly, port: 8500}]
+      - equal:
+          path: spec.rules[1].backendRefs
+          value: [{name: rel-hoverfly, port: 8500}]
+      - notExists:
+          path: spec.rules[1].filters
+
+  - it: keeps Ingress independent during migration
+    templates: [templates/ingress.yaml, templates/httproute.yaml]
+    set:
+      ingress.enabled: true
+      httpRoute.enabled: true
+      httpRoute.parentRefs: [{name: edge}]
+      httpRoute.hostnames: [mock.example.org]
+    asserts:
+      - isKind:
+          of: Ingress
+        template: templates/ingress.yaml
+      - isKind:
+          of: HTTPRoute
+        template: templates/httproute.yaml
+
+  - it: requires a parent Gateway
+    templates: [templates/httproute.yaml]
+    set:
+      httpRoute.enabled: true
+      httpRoute.hostnames: [mock.example.org]
+    asserts:
+      - failedTemplate:
+          errorPattern: httpRoute.parentRefs
+
+  - it: does not implicitly accept all hostnames
+    templates: [templates/httproute.yaml]
+    set:
+      httpRoute.enabled: true
+      httpRoute.parentRefs: [{name: edge}]
+    asserts:
+      - failedTemplate:
+          errorPattern: httpRoute.hostnames
+
+  - it: refuses to publish a forward proxy
+    templates: [templates/httproute.yaml]
+    set:
+      httpRoute.enabled: true
+      httpRoute.parentRefs: [{name: edge}]
+      httpRoute.hostnames: [mock.example.org]
+      hoverfly.webserver: false
+    asserts:
+      - failedTemplate:
+          errorPattern: hoverfly.webserver=true
+
+  - it: rejects a backend override instead of exposing admin
+    templates: [templates/httproute.yaml]
+    set:
+      httpRoute.enabled: true
+      httpRoute.parentRefs: [{name: edge}]
+      httpRoute.hostnames: [mock.example.org]
+      httpRoute.rules:
+        - backendRefs: [{name: rel-hoverfly, port: 8888}]
+    asserts:
+      - failedTemplate:
+          errorPattern: backendRefs
+
+  - it: rejects ambiguous Service ports
+    templates: [templates/httproute.yaml]
+    set:
+      httpRoute.enabled: true
+      httpRoute.parentRefs: [{name: edge}]
+      httpRoute.hostnames: [mock.example.org]
+      service.proxyPort: 8888
+    asserts:
+      - failedTemplate:
+          errorPattern: service.proxyPort
+
+  - it: rejects IP addresses as route hostnames
+    templates: [templates/httproute.yaml]
+    set:
+      httpRoute.enabled: true
+      httpRoute.parentRefs: [{name: edge}]
+      httpRoute.hostnames: [192.0.2.1]
+    asserts:
+      - failedTemplate:
+          errorPattern: hostnames
+
+  - it: rejects a misspelled path value instead of matching all requests
+    templates: [templates/httproute.yaml]
+    set:
+      httpRoute.enabled: true
+      httpRoute.parentRefs: [{name: edge}]
+      httpRoute.hostnames: [mock.example.org]
+      httpRoute.rules:
+        - matches:
+            - path: {type: PathPrefix, valeu: /mock}
+    asserts:
+      - failedTemplate:
+          errorPattern: valeu

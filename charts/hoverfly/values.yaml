@@ -246,6 +246,22 @@ ingress:
   # -- TLS configuration, for example `[{secretName: hoverfly-tls, hosts: [hoverfly.local]}]`.
   tls: []
 
+httpRoute:
+  # -- Publish the webserver (not admin or forward proxy) through an existing Gateway.
+  enabled: false
+  # -- Gateway references, e.g. [{name: edge, namespace: infra, sectionName: https}].
+  parentRefs: []
+  # -- Require explicit hosts to avoid a catch-all on a shared listener.
+  hostnames: []
+  labels: {}
+  annotations: {}
+  # -- HTTPRoute matches and optional filters. The chart supplies backendRefs.
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+
 # -- Liveness probe. Set `enabled: false` to drop it; every other field is passed through verbatim.
 livenessProbe:
   enabled: true
