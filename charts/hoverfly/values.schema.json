@@ -305,6 +305,19 @@
       "required": ["enabled", "parentRefs", "hostnames", "rules"],
       "properties": {
         "enabled": { "type": "boolean" },
+        "admin": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["enabled", "parentRefs", "hostnames", "rules"],
+          "properties": {
+            "enabled": { "type": "boolean" },
+            "labels": { "$ref": "#/definitions/stringMap" },
+            "annotations": { "$ref": "#/definitions/stringMap" },
+            "parentRefs": { "$ref": "#/properties/httpRoute/properties/parentRefs" },
+            "hostnames": { "$ref": "#/properties/httpRoute/properties/hostnames" },
+            "rules": { "$ref": "#/properties/httpRoute/properties/rules" }
+          }
+        },
         "labels": { "$ref": "#/definitions/stringMap" },
         "annotations": { "$ref": "#/definitions/stringMap" },
         "parentRefs": {

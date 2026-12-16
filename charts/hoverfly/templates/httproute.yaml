@@ -1,25 +1,32 @@
-{{- $route := .Values.httpRoute | default dict -}}
-{{- if $route.enabled -}}
-{{- if not $route.parentRefs -}}
-{{- fail "httpRoute.parentRefs must reference at least one existing Gateway" -}}
-{{- end -}}
-{{- if not $route.hostnames -}}
-{{- fail "httpRoute.hostnames must contain at least one explicit hostname" -}}
-{{- end -}}
-{{- if not .Values.hoverfly.webserver -}}
+{{- $web := .Values.httpRoute | default dict -}}
+{{- $admin := $web.admin | default dict -}}
+{{- if and $web.enabled (not .Values.hoverfly.webserver) -}}
 {{- fail "httpRoute requires hoverfly.webserver=true; do not expose a forward proxy" -}}
 {{- end -}}
-{{- if or (not .Values.service.proxyPort) (eq (int .Values.service.proxyPort) (int .Values.service.adminPort)) -}}
-{{- fail "httpRoute requires service.proxyPort to be set and distinct from service.adminPort" -}}
-{{- end -}}
 {{- $fullName := include "hoverfly.fullname" . -}}
-{{- $annotations := merge (deepCopy (default dict $route.annotations)) (deepCopy .Values.commonAnnotations) -}}
+{{- $service := .Values.service -}}
+{{- if and (or $web.enabled $admin.enabled) (or (not $service.proxyPort) (not $service.adminPort) (eq (int $service.proxyPort) (int $service.adminPort))) -}}
+{{- fail "HTTPRoute requires distinct service.proxyPort and service.adminPort values" -}}
+{{- end -}}
+{{- range $target := list
+    (dict "key" "httpRoute" "route" $web "name" $fullName "port" $service.proxyPort)
+    (dict "key" "httpRoute.admin" "route" $admin "name" (printf "%s-admin" $fullName) "port" $service.adminPort) }}
+{{- $route := $target.route -}}
+{{- if $route.enabled -}}
+{{- if not $route.parentRefs -}}
+{{- fail (printf "%s.parentRefs must reference at least one existing Gateway" $target.key) -}}
+{{- end -}}
+{{- if not $route.hostnames -}}
+{{- fail (printf "%s.hostnames must contain at least one explicit hostname" $target.key) -}}
+{{- end -}}
+{{- $annotations := merge (deepCopy (default dict $route.annotations)) (deepCopy $.Values.commonAnnotations) -}}
+---
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
 metadata:
-  name: {{ $fullName | quote }}
+  name: {{ $target.name | quote }}
   labels:
-    {{- include "hoverfly.labels" . | nindent 4 }}
+    {{- include "hoverfly.labels" $ | nindent 4 }}
     {{- with $route.labels }}
     {{- include "hoverfly.tplvalues" (dict "value" . "context" $) | nindent 4 }}
     {{- end }}
@@ -36,7 +43,7 @@ spec:
     {{- range $route.rules }}
     - backendRefs:
         - name: {{ $fullName | quote }}
-          port: {{ $.Values.service.proxyPort }}
+          port: {{ $target.port }}
       {{- with .matches }}
       matches:
         {{- toYaml . | nindent 8 }}
@@ -47,3 +54,4 @@ spec:
       {{- end }}
     {{- end }}
 {{- end }}
+{{ end }}

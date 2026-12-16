@@ -38,6 +38,6 @@ annotations:
       image: docker.io/spectolabs/hoverfly:v1.12.18
   artifacthub.io/changes: |
     - kind: added
-      description: Route webserver traffic through an existing Gateway with an optional HTTPRoute v1
+      description: Publish simulations and the admin API through independent HTTPRoute v1 resources on shared or separate hostnames
     - kind: fixed
       description: GitHub releases now show the changes for each chart version instead of the chart description

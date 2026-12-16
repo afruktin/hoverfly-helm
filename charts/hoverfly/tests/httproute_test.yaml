@@ -19,6 +19,8 @@ tests:
       fullnameOverride: simulator
       networkPolicy.enabled: true
     asserts:
+      - hasDocuments:
+          count: 1
       - isKind:
           of: HTTPRoute
       - isAPIVersion:
@@ -171,3 +173,156 @@ tests:
     asserts:
       - failedTemplate:
           errorPattern: valeu
+
+  - it: routes admin and webserver on separate hosts and listeners
+    templates: [templates/httproute.yaml]
+    set:
+      fullnameOverride: simulator
+      service.adminPort: 9080
+      httpRoute.enabled: true
+      httpRoute.parentRefs: [{name: public}]
+      httpRoute.hostnames: [mock.example.org]
+      httpRoute.annotations: {scope: public}
+      httpRoute.admin.enabled: true
+      httpRoute.admin.parentRefs: [{name: private, namespace: infra, sectionName: https}]
+      httpRoute.admin.hostnames: [admin.example.org]
+      httpRoute.admin.annotations: {scope: internal}
+      auth.enabled: true
+      auth.existingSecret: hoverfly-admin
+    asserts:
+      - hasDocuments:
+          count: 2
+      - equal:
+          path: spec.rules[0].backendRefs
+          value: [{name: simulator, port: 8500}]
+        documentIndex: 0
+      - equal:
+          path: metadata.name
+          value: simulator-admin
+        documentIndex: 1
+      - equal:
+          path: metadata.annotations.scope
+          value: internal
+        documentIndex: 1
+      - equal:
+          path: spec.parentRefs
+          value: [{name: private, namespace: infra, sectionName: https}]
+        documentIndex: 1
+      - equal:
+          path: spec.hostnames
+          value: [admin.example.org]
+        documentIndex: 1
+      - equal:
+          path: spec.rules
+          value:
+            - matches:
+                - path: {type: PathPrefix, value: /}
+              backendRefs: [{name: simulator, port: 9080}]
+        documentIndex: 1
+
+  - it: can publish just admin in forward proxy mode with custom matches
+    templates: [templates/httproute.yaml]
+    set:
+      hoverfly.webserver: false
+      httpRoute.admin.enabled: true
+      httpRoute.admin.parentRefs: [{name: private}]
+      httpRoute.admin.hostnames: [admin.example.org]
+      httpRoute.admin.rules:
+        - matches:
+            - path: {type: Exact, value: /api/health}
+    asserts:
+      - hasDocuments:
+          count: 1
+      - equal:
+          path: spec.rules[0].backendRefs
+          value: [{name: rel-hoverfly, port: 8888}]
+      - equal:
+          path: spec.rules[0].matches[0].path.value
+          value: /api/health
+
+  - it: never inherits the webserver Gateway for admin
+    templates: [templates/httproute.yaml]
+    set:
+      httpRoute.enabled: true
+      httpRoute.parentRefs: [{name: public}]
+      httpRoute.hostnames: [mock.example.org]
+      httpRoute.admin.enabled: true
+      httpRoute.admin.hostnames: [admin.example.org]
+    asserts:
+      - failedTemplate:
+          errorPattern: httpRoute.admin.parentRefs
+
+  - it: requires explicit admin hostnames
+    templates: [templates/httproute.yaml]
+    set:
+      httpRoute.admin.enabled: true
+      httpRoute.admin.parentRefs: [{name: private}]
+    asserts:
+      - failedTemplate:
+          errorPattern: httpRoute.admin.hostnames
+
+  - it: splits a shared hostname by path on the same Gateway
+    templates: [templates/httproute.yaml]
+    set:
+      httpRoute.enabled: true
+      httpRoute.parentRefs: [{name: edge}]
+      httpRoute.hostnames: [mock.example.org]
+      httpRoute.admin.enabled: true
+      httpRoute.admin.parentRefs: [{name: edge}]
+      httpRoute.admin.hostnames: [mock.example.org]
+      httpRoute.admin.rules:
+        - matches:
+            - path: {type: PathPrefix, value: /dashboard}
+            - path: {type: PathPrefix, value: /api/v2}
+            - path: {type: Exact, value: /api/token-auth}
+            - path: {type: Exact, value: /api/health}
+    asserts:
+      - hasDocuments:
+          count: 2
+      - equal:
+          path: spec.hostnames
+          value: [mock.example.org]
+      - equal:
+          path: spec.parentRefs
+          value: [{name: edge}]
+      - equal:
+          path: spec.rules
+          value:
+            - matches:
+                - path: {type: PathPrefix, value: /}
+              backendRefs: [{name: rel-hoverfly, port: 8500}]
+        documentIndex: 0
+      - equal:
+          path: spec.rules
+          value:
+            - matches:
+                - path: {type: PathPrefix, value: /dashboard}
+                - path: {type: PathPrefix, value: /api/v2}
+                - path: {type: Exact, value: /api/token-auth}
+                - path: {type: Exact, value: /api/health}
+              backendRefs: [{name: rel-hoverfly, port: 8888}]
+        documentIndex: 1
+
+  - it: allows the same hostname and root path on different Gateways
+    templates: [templates/httproute.yaml]
+    set:
+      httpRoute.enabled: true
+      httpRoute.parentRefs: [{name: public}]
+      httpRoute.hostnames: [mock.example.org]
+      httpRoute.admin.enabled: true
+      httpRoute.admin.parentRefs: [{name: private}]
+      httpRoute.admin.hostnames: [mock.example.org]
+    asserts:
+      - hasDocuments:
+          count: 2
+      - equal:
+          path: spec.rules[0].matches[0].path.value
+          value: /
+      - equal:
+          path: spec.parentRefs[0].name
+          value: public
+        documentIndex: 0
+      - equal:
+          path: spec.parentRefs[0].name
+          value: private
+        documentIndex: 1

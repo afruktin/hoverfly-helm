@@ -22,14 +22,25 @@ Nothing is simulated yet. Until you load a simulation, every request to port
 
 Set `simulations.inline` to have the chart load them for you on every start.
 {{- end }}
-{{- if (.Values.httpRoute).enabled }}
+{{- $web := .Values.httpRoute | default dict }}
+{{- $admin := $web.admin | default dict }}
+{{- if $web.enabled }}
 
 HTTPRoute {{ include "hoverfly.fullname" . }}: {{ join ", " .Values.httpRoute.hostnames }} -> webserver only.
-Check Accepted and ResolvedRefs on the intended Gateway listener:
-
   kubectl --namespace {{ .Release.Namespace }} describe httproute {{ include "hoverfly.fullname" . }}
 {{- end }}
-{{- $exposed := has .Values.service.type (list "NodePort" "LoadBalancer") }}
+{{- if $admin.enabled }}
+
+HTTPRoute {{ include "hoverfly.fullname" . }}-admin: {{ join ", " $admin.hostnames }} -> admin port.
+  kubectl --namespace {{ .Release.Namespace }} describe httproute {{ include "hoverfly.fullname" . }}-admin
+{{- if (.Values.networkPolicy).enabled }}
+  Check that networkPolicy.admin.allowedFrom permits the Gateway data plane.
+{{- end }}
+{{- end }}
+{{- if or $web.enabled $admin.enabled }}
+Check Accepted and ResolvedRefs on each intended Gateway listener.
+{{- end }}
+{{- $exposed := or $admin.enabled (has .Values.service.type (list "NodePort" "LoadBalancer")) }}
 {{- if .Values.ingress.enabled }}
 
 Ingress hosts:
